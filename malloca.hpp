@@ -1,114 +1,119 @@
-// =====================================================================
-// malloca.hpp - definicoes compartilhadas do sistema de arquivos malloca
-// Alocacao contigua + gerenciamento de blocos livres com lista ligada
-//
-// Camadas (cada uma so chama a de baixo):
-//   main.cpp -> comandos.cpp -> lista_livre.cpp -> disco.cpp
-// =====================================================================
-#pragma once
+// essa duas definições abaixo, de ifndef e define, são para evitar que o conteúdo do arquivo
+// seja incluído mais de uma vez no mesmo arquivo fonte, isso evita erros de compilação. O nome MALLOCA_HPP 
+// é apenas um identificador único
+#ifndef MALLOCA_HPP
+#define MALLOCA_HPP
 
-#include <stdio.h>    // FILE, fopen, fread, fwrite, fseek
-#include <stdint.h>   // uint8_t, uint16_t, uint32_t, uint64_t (tamanho fixo em bytes)
+// aqui temos as bibliotecas do código: cstdint serve para tipos inteiros com tamanho fixo,
+// stdio.h serve para manipulação de arquivos (FILE*, fopen, fseek, fread, fwrite, fflush) e string para caminhos e nomes
+#include <cstdint>
+#include <stdio.h>
+#include <string>
 
-// ---------------------------------------------------------------------
-// Layout do disco (D1, D2, D3)
-// ---------------------------------------------------------------------
-const uint32_t TAM_BLOCO     = 512;          // bytes por bloco (1 setor)
-const uint32_t NULO          = 0x000FFFFF;   // ponteiro nulo / fim da lista (D3)
-const uint32_t ENTRADAS_ROOT = 256;          // maximo de arquivos (D6)
-const uint32_t INICIO_ROOT   = 1;            // Root comeca no bloco 1 (D1)
-const uint32_t BLOCOS_ROOT   = 32;           // 256 entradas / 8 por bloco (D1)
-const uint32_t INICIO_DADOS  = 33;           // 1 + 32 (D1)
+// todas as constantes baseadas na seção 1.3 (Constantes) do nosso PDF
+constexpr uint32_t TAM_SETOR          = 512;                              
+constexpr uint32_t TAM_BLOCO          = 512;                              
+constexpr uint32_t BLOCO_NULO         = 0x000FFFFF;                       
+constexpr uint32_t MASCARA_BLOCO_20B  = 0x000FFFFF;                       
+constexpr uint32_t TAM_ENTRADA        = 64;                               
+constexpr uint32_t ENTRADAS_POR_BLOCO = TAM_BLOCO / TAM_ENTRADA;        // 8 entradas por bloco,   
+constexpr uint32_t ENTRADAS_ROOT      = 256;                              
+constexpr uint32_t BLOCO_ROOT         = 1;                                
+constexpr uint32_t BLOCOS_ROOT        = ENTRADAS_ROOT / ENTRADAS_POR_BLOCO; // 32
+constexpr uint32_t INICIO_DADOS       = BLOCO_ROOT + BLOCOS_ROOT;          // 33 
+constexpr uint32_t SETORES_MIN        = 34;          // que representa 1 de boot, 32 de root e 1 de dados                      
+constexpr uint32_t SETORES_MAX        = 1048575;                          
+constexpr size_t   TAM_ASSINATURA     = 7;                                
+constexpr char     ASSINATURA[TAM_ASSINATURA] = {'m', 'a', 'l', 'l', 'o', 'c', 'a'}; 
+// tive que tomar a decisão de diminuir a assinatura de 8 para 7 bytes, 
+//porque o compilador estava adicionando padding e desalinhando a struct BootRecord, 
+//então tive que reduzir para 7 bytes para que ficasse alinhado e sem padding
 
-const char ASSINATURA[] = "malloca";         // gravada sem o \0: comparar so 7 bytes (D2)
 
-// ---------------------------------------------------------------------
-// Valores do campo status da entrada (D4)
-// ---------------------------------------------------------------------
-const uint8_t LIVRE     = 0x00;   // entrada livre/removida
-const uint8_t VAZIO     = 0x01;   // arquivo de 0 bytes, sem bloco alocado (D7)
-const uint8_t OCUPADO   = 0x02;   // arquivo com blocos alocados
-const uint8_t CRIANDO   = 0x03;   // copia em andamento (D15)
-const uint8_t REMOVENDO = 0x04;   // remocao em andamento (D8, D18)
-
-// ---------------------------------------------------------------------
-// Estruturas gravadas no disco
-// pack(1): o compilador nao coloca espacos vazios entre os campos,
-// assim cada campo fica exatamente no offset das tabelas da especificacao
-// ---------------------------------------------------------------------
-#pragma pack(push, 1)
-
-struct BootRecord {                // D2: bloco 0 (512 bytes)
-    uint16_t bytes_por_setor;      // offset 0
-    uint8_t  setores_por_bloco;    // offset 2
-    uint16_t setores_reservados;   // offset 3
-    uint16_t entradas_root;        // offset 5
-    uint32_t total_setores;        // offset 7
-    uint32_t inicio_lista_livre;   // offset 11
-    uint32_t blocos_livres;        // offset 15
-    char     assinatura[7];        // offset 19
-    uint8_t  reservado[486];       // offset 26
+// enumeração para o status da entrada do diretório (seção 5.2 do PDF)
+// ajuda a deixar o código legível em vez de usar números mágicos soltos
+// fiz pela leitura mais clara, definir os valores como variavel padrão, e não deixar espalhado como constantes.
+enum StatusEntrada : uint8_t {
+    LIVRE      = 0x00, 
+    VAZIO      = 0x01, 
+    OCUPADO    = 0x02, 
+    EM_CRIACAO = 0x03, 
+    EM_REMOCAO = 0x04  
 };
 
-struct Entrada {                   // D4: entrada do Root (64 bytes)
-    uint8_t  status;               // offset 0
-    char     nome[43];             // offset 1
-    char     extensao[4];          // offset 44
-    uint32_t bloco_inicial;        // offset 48
-    uint32_t tamanho_bytes;        // offset 52
-    uint64_t data_hora;            // offset 56 (segundos desde 1970, UTC)
+// definição do nosso Boot Record em memória (bloco 0, 512 bytes, seção 3)
+// como no disco há campos desalinhados e sem padding, o disco.cpp lê e grava byte a byte em little-endian
+struct BootRecord {
+    uint16_t bytes_por_setor;                       
+    uint8_t  setores_por_bloco;                     
+    uint16_t setores_reservados;                    
+    uint16_t entradas_root;                        
+    uint32_t total_setores;                        
+    uint32_t inicio_lista_livre;                    
+    uint32_t blocos_livres;                         
+    char     assinatura[TAM_ASSINATURA];            
 };
 
-struct NoLivre {                   // D9: no da lista livre (512 bytes)
-    uint32_t numero_bloco;         // offset 0
-    uint32_t proximo_bloco;        // offset 4
-    uint8_t  vazio[504];           // offset 8
+// definição da entrada do diretório Root (64 bytes por arquivo, seção 5.1)
+struct EntradaDiretorio {
+    uint8_t  status;                                
+    char     nome[43];                              
+    char     extensao[4];                           
+    uint32_t bloco_inicial;                         
+    uint32_t tamanho_bytes;                         
+    uint64_t data_hora;                            
 };
 
-#pragma pack(pop)
-
-// ---------------------------------------------------------------------
-// Variaveis globais: cada execucao do programa abre uma unica imagem
-// extern = "a variavel existe, mas esta definida em outro arquivo (disco.cpp)"
-// ---------------------------------------------------------------------
-extern FILE*      img;    // arquivo-imagem aberto
-extern BootRecord boot;   // copia do bloco 0 em memoria; salvar com gravar_boot()
-
-// ---------------------------------------------------------------------
-// disco.cpp - leitura e gravacao de bytes (unico arquivo que usa fseek)
-// ---------------------------------------------------------------------
-bool    abrir_imagem(const char* caminho);           // abre e confere a assinatura
-void    ler_bloco(uint32_t n, void* buf);            // le 512 bytes do bloco n
-void    gravar_bloco(uint32_t n, const void* buf);   // grava 512 bytes no bloco n
-void    gravar_boot();                               // salva boot no bloco 0
-Entrada ler_entrada(int i);                          // entrada i fica no byte 512 + i*64
-void    gravar_entrada(int i, Entrada e);
-void    zerar_entrada(int i);                        // 64 bytes em 0x00
-void    gravar_no(uint32_t bloco, uint32_t proximo); // zera o bloco e grava o no livre
-void    sincronizar();                               // fflush + fsync
-
-// ---------------------------------------------------------------------
-// lista_livre.cpp - alocacao e liberacao de blocos (nao imprime nada)
-// ---------------------------------------------------------------------
-struct ResultadoBusca {
-    uint32_t inicio;         // primeiro bloco do trecho (NULO se nao achou)
-    uint32_t anterior;       // no antes do trecho (NULO se o trecho e a cabeca)
-    uint32_t proximo_apos;   // proximo livre depois do trecho
-    uint32_t maior_trecho;   // maior sequencia contigua encontrada
+// definição do nó da lista livre, armazenado nos primeiros 8 bytes de cada bloco livre (seção 6.1)
+// o restante do bloco (504 bytes) fica zerado com 0x00 para manter o bloco limpo
+struct NoListaLivre {
+    uint32_t numero_bloco;                          
+    uint32_t proximo_bloco;                         
 };
 
-ResultadoBusca first_fit(uint32_t n);              // D11 passo 2 (so leitura)
-                                                   // first_fit(NULO) percorre a lista toda (D17)
-void desligar(ResultadoBusca r, uint32_t n);       // D11 passo 3
-void inserir_cadeia(uint32_t inicio, uint32_t n);  // D12
-int  bloco_na_lista(uint32_t b);                   // D8: 1 = esta, 0 = nao esta, -1 = corrompida
-uint32_t contar_livres();                          // D8: conta os nos da lista
+// estrutura auxiliar usada pela busca first-fit na lista livre (seção 7.4)
+// guarda onde o trecho começa, quem aponta para ele, quem vem depois do trecho e o maior trecho visto
+struct TrechoEncontrado {
+    bool     encontrou;                             
+    uint32_t bloco_inicial;                        
+    uint32_t bloco_anterior;                       
+    uint32_t proximo_apos_trecho;                   
+    uint32_t maior_trecho;                          
+};
 
-// ---------------------------------------------------------------------
-// comandos.cpp - operacoes do usuario (D14 a D18). Retorno: 0 = ok, 1 = erro
-// ---------------------------------------------------------------------
-int formatar(const char* imagem, uint32_t setores);
-int copiar_para_sa(const char* imagem, const char* origem);
-int copiar_para_hd(const char* imagem, const char* nome_sa, const char* destino);
-int listar(const char* imagem);
-int remover(const char* imagem, const char* nome_sa);
+// protótipos de disco.cpp: leitura/escrita da imagem, blocos, Root e nós livres
+
+FILE*            abrir_imagem(const std::string& caminho, bool criar);
+void             fechar_imagem(FILE* img);
+void             sincronizar_disco(FILE* img);
+void             ler_bloco(FILE* img, uint32_t bloco, uint8_t buf[TAM_BLOCO]);
+void             gravar_bloco(FILE* img, uint32_t bloco, const uint8_t buf[TAM_BLOCO]);
+BootRecord       ler_boot_record(FILE* img);
+void             gravar_boot_record(FILE* img, const BootRecord& br);
+bool             validar_assinatura(FILE* img);
+EntradaDiretorio ler_entrada(FILE* img, uint32_t idx);
+void             gravar_entrada(FILE* img, uint32_t idx, const EntradaDiretorio& ent);
+void             zerar_entrada(FILE* img, uint32_t idx);
+NoListaLivre     ler_no_livre(FILE* img, uint32_t bloco);
+void             gravar_no_livre(FILE* img, uint32_t bloco, uint32_t num_bloco, uint32_t prox_bloco);
+
+
+// protótipos de lista_livre.cpp: manipulação da lista ligada de blocos livres
+TrechoEncontrado buscar_trecho_livre(FILE* img, const BootRecord& br, uint32_t n_blocos);
+void             desligar_trecho_livre(FILE* img, BootRecord& br, const TrechoEncontrado& t, uint32_t n_blocos);
+void             inserir_trecho_livre(FILE* img, BootRecord& br, uint32_t b_ini, uint32_t n_blocos);
+uint32_t         calcular_maior_trecho(FILE* img, const BootRecord& br);
+uint32_t         contar_nos_livres(FILE* img, const BootRecord& br);
+
+// protótipos de comandos.cpp: recuperação de consistência e comandos do CLI
+
+void recuperar_entradas_transitorias(FILE* img, BootRecord& br);
+void cmd_formatar(const std::string& img_path, uint32_t total_setores);
+void cmd_copiar_para_sa(const std::string& img_path, const std::string& origem_hd);
+void cmd_copiar_para_hd(const std::string& img_path, const std::string& nome_sa, const std::string& destino_hd);
+void cmd_listar(const std::string& img_path);
+void cmd_remover(const std::string& img_path, const std::string& nome_sa);
+
+#endif
+// esse endif finaliza a proteção contra múltiplas inclusões do arquivo, garantindo
+// que o conteúdo do arquivo seja incluído apenas uma vez no mesmo arquivo fonte
