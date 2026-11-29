@@ -6,13 +6,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-// toda varredura da lista tem um limite de total_setores passos: se estourar, a lista tem um ciclo
+// se estourar alguma iteração, exit
 static void abortar_lista_corrompida() {
     fprintf(stderr, "Erro: lista de blocos livres corrompida.\n");
     exit(1);
 }
 
-// ---------- seção 7.4: localizar trecho contíguo (first-fit, somente leitura) ----------
+// localizar trecho contíguo (first-fit, somente leitura) 
 TrechoEncontrado buscar_trecho_livre(FILE* img, const BootRecord& br, uint32_t n_blocos) {
     TrechoEncontrado t;
     t.encontrou           = false;
@@ -55,11 +55,12 @@ TrechoEncontrado buscar_trecho_livre(FILE* img, const BootRecord& br, uint32_t n
     return t;   // se não encontrou, maior_trecho é o maior trecho da lista inteira (usado no E09)
 }
 
-// ---------- seção 7.5: reservar trecho (desligar da lista) ----------
+// seção 7.5 reservar trecho (desligar da lista)
+
 // o desligamento é uma única escrita; blocos_livres só é atualizado depois (seção 9.1)
 void desligar_trecho_livre(FILE* img, BootRecord& br, const TrechoEncontrado& t, uint32_t n_blocos) {
     if (t.bloco_anterior == BLOCO_NULO) {
-        br.inicio_lista_livre = t.proximo_apos_trecho;       // o trecho começava na cabeça
+        br.inicio_lista_livre = t.proximo_apos_trecho;       // o trecho começava no inicio da lista.
         gravar_boot_record(img, br);
     } 
     else {
@@ -69,10 +70,11 @@ void desligar_trecho_livre(FILE* img, BootRecord& br, const TrechoEncontrado& t,
 
     br.blocos_livres -= n_blocos;
     gravar_boot_record(img, br);
+
     sincronizar_disco(img);
 }
 
-// ---------- seção 7.6: liberar um trecho (inserir a cadeia mantendo a ordem crescente) ----------
+// seção 7.6 liberar um trecho (inserir a cadeia mantendo a ordem crescente) 
 void inserir_trecho_livre(FILE* img, BootRecord& br, uint32_t b_ini, uint32_t n_blocos) {
     uint32_t b_fim = b_ini + n_blocos - 1;
 
@@ -132,6 +134,7 @@ uint32_t contar_nos_livres(FILE* img, const BootRecord& br) {
 
     uint32_t total = 1;
     NoListaLivre no = ler_no_livre(img, br.inicio_lista_livre);
+    
     while (no.proximo_bloco != BLOCO_NULO) {
         if (++total > br.total_setores) abortar_lista_corrompida();
         no = ler_no_livre(img, no.proximo_bloco);

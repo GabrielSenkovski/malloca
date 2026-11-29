@@ -18,7 +18,7 @@ constexpr uint32_t MASCARA_BLOCO_20B  = 0x000FFFFF;
 constexpr uint32_t TAM_ENTRADA        = 64;                               
 constexpr uint32_t ENTRADAS_POR_BLOCO = TAM_BLOCO / TAM_ENTRADA;        // 8 entradas por bloco,   
 constexpr uint32_t ENTRADAS_ROOT      = 256;                              
-constexpr uint32_t BLOCO_ROOT         = 1;                                
+constexpr uint32_t BLOCO_ROOT         = 1;                              // primeiro bloco da root, bloco 1, depois do boot
 constexpr uint32_t BLOCOS_ROOT        = ENTRADAS_ROOT / ENTRADAS_POR_BLOCO; // 32
 constexpr uint32_t INICIO_DADOS       = BLOCO_ROOT + BLOCOS_ROOT;          // 33 
 constexpr uint32_t SETORES_MIN        = 34;          // que representa 1 de boot, 32 de root e 1 de dados                      
@@ -44,17 +44,18 @@ enum StatusEntrada : uint8_t {
 // definição do nosso Boot Record em memória (bloco 0, 512 bytes, seção 3)
 // como no disco há campos desalinhados e sem padding, o disco.cpp lê e grava byte a byte em little-endian
 struct BootRecord {
-    uint16_t bytes_por_setor;                       
-    uint8_t  setores_por_bloco;                     
-    uint16_t setores_reservados;                    
-    uint16_t entradas_root;                        
-    uint32_t total_setores;                        
-    uint32_t inicio_lista_livre;                    
-    uint32_t blocos_livres;                         
+    uint16_t bytes_por_setor;             // 512            
+    uint8_t  setores_por_bloco;           // 1          
+    uint16_t setores_reservados;          // 1          
+    uint16_t entradas_root;               // 256         
+    uint32_t total_setores;               // S         
+    uint32_t inicio_lista_livre;          // 33          
+    uint32_t blocos_livres;               // S - 33          
     char     assinatura[TAM_ASSINATURA];            
 };
 
 // definição da entrada do diretório Root (64 bytes por arquivo, seção 5.1)
+// a entrada do diretório representa um arquivo e contem informações, sobre o arquivo...
 struct EntradaDiretorio {
     uint8_t  status;                                
     char     nome[43];                              
@@ -81,8 +82,8 @@ struct TrechoEncontrado {
     uint32_t maior_trecho;                          
 };
 
-// protótipos de disco.cpp: leitura/escrita da imagem, blocos, Root e nós livres
 
+// protótipos de disco.cpp: leitura/escrita da imagem, blocos, Root e nós livres
 FILE*            abrir_imagem(const std::string& caminho, bool criar);
 void             fechar_imagem(FILE* img);
 void             sincronizar_disco(FILE* img);
@@ -105,8 +106,8 @@ void             inserir_trecho_livre(FILE* img, BootRecord& br, uint32_t b_ini,
 uint32_t         calcular_maior_trecho(FILE* img, const BootRecord& br);
 uint32_t         contar_nos_livres(FILE* img, const BootRecord& br);
 
-// protótipos de comandos.cpp: recuperação de consistência e comandos do CLI
 
+// protótipos de comandos.cpp: recuperação de consistência e comandos do CLI
 void recuperar_entradas_transitorias(FILE* img, BootRecord& br);
 void cmd_formatar(const std::string& img_path, uint32_t total_setores);
 void cmd_copiar_para_sa(const std::string& img_path, const std::string& origem_hd);
