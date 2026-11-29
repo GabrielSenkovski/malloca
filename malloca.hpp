@@ -88,7 +88,8 @@ void    gravar_no(uint32_t bloco, uint32_t proximo); // zera o bloco e grava o n
 void    sincronizar();                               // fflush + fsync
 
 // ---------------------------------------------------------------------
-// lista_livre.cpp - alocacao e liberacao de blocos (nao imprime nada)
+// lista_livre.cpp - alocacao e liberacao de blocos
+// (so imprime se a lista estiver corrompida, e ai encerra o programa)
 // ---------------------------------------------------------------------
 struct ResultadoBusca {
     uint32_t inicio;         // primeiro bloco do trecho (NULO se nao achou)
@@ -101,7 +102,7 @@ ResultadoBusca first_fit(uint32_t n);              // D11 passo 2 (so leitura)
                                                    // first_fit(NULO) percorre a lista toda (D17)
 void desligar(ResultadoBusca r, uint32_t n);       // D11 passo 3
 void inserir_cadeia(uint32_t inicio, uint32_t n);  // D12
-int  bloco_na_lista(uint32_t b);                   // D8: 1 = esta, 0 = nao esta, -1 = corrompida
+bool bloco_na_lista(uint32_t b);                   // D8: o bloco b esta na lista?
 uint32_t contar_livres();                          // D8: conta os nos da lista
 
 // ---------------------------------------------------------------------
