@@ -1,7 +1,7 @@
 # malloca — sistema de arquivos simulado
 
 Sistemas Operacionais — UNIOESTE (2026)  
-Integrantes: Eric Barbachã Gonçalves, Rafael Loureiro Fockink e Gabriel Senkovski
+Integrantes: Eric Barbachã Gonçalves, Gabriel Luiz Senkovski, Rafael Loureiro Fockink
 
 Manual de uso para compilar e testar o projeto no Linux. Todo o ambiente foi desenvolvido para Linux; dependências como `fsync` podem não funcionar em outros sistemas.
 
